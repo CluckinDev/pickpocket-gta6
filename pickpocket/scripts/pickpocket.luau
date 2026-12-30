@@ -1,7 +1,7 @@
 --!strict
 -- Pickpocket : approchez un passant par derrière, l'invite « PICKPOCKET » apparaît sur lui.
 -- De face ou de côté, rien ne s'affiche.
---   Réussite : quelques dizaines de dollars dans le portefeuille ; il ne remarque rien.
+--   Réussite : quelques dizaines de dollars dans le portefeuille (par terre sans le module natif) ; il ne remarque rien.
 --   Échec : il se retourne vers vous puis s'enfuit ou se bat.
 --   Témoins : les passants qui vous voient faire réagissent comme à une agression (scène grave),
 --   même si le vol réussit ; et un volé peut s'apercevoir plus tard qu'on l'a détroussé.
@@ -12,6 +12,7 @@
 -- Script VISE (Luau). GPL-3.0-or-later.
 
 local Prompt = require("prompt_helpers")
+local Billets = require("pickpocket_billets")
 
 local function log(m: string)
     vise.log("pickpocket: " .. m)
@@ -442,23 +443,45 @@ local function solde(compte: number): number
     return if ok and type(n) == "number" and n >= 0 then n else 0
 end
 
--- Le module natif du mod (src/pickpocket.c) lit cette demande et crédite le portefeuille par la transaction du
--- jeu, qui affiche son « +$ ». Rien reçu au bout de 3 s : demande annulée, VISE verse directement.
-local versement: { gain: number, avant: number, delai: number }? = nil
+-- Avec le module natif (src/pickpocket.c, Linux) : il lit cette demande et crédite le portefeuille par la transaction du
+-- jeu, qui affiche son « +$ ». Sans réponse, il n'est pas là (Windows) : l'argent tombe par terre, en billets du jeu.
+-- On n'écrit jamais nous-mêmes dans le portefeuille.
+local REPONSE = 1.5 -- s : le module répond en un dixième de seconde
+local sans_module = false
+local force = false -- essai du menu : faire comme si le module n'était pas là
+local annonce = false
+local versement: { gain: number, avant: number, delai: number, victime: string }? = nil
 local function demander(gain: number)
     local prec = vise.storage.get("credit")
     local id = (if type(prec) == "table" and type(prec.credit_id) == "number" then prec.credit_id else 0) + 1
     vise.storage.set("credit", { credit_id = id, money = gain })
 end
 
-local function verser(gain: number)
-    if gain > 0 then
-        versement = { gain = gain, avant = solde(PORTEFEUILLE), delai = 3 }
+local function par_terre(ped: string, victime: string, gain: number)
+    if not Billets.lacher(ped, victime, gain) then
+        log("billets impossibles : l'argent reste dans sa poche")
+        appel("ENTITY::_SET_LOOT_CASH_AMOUNT", "h,i32->b", victime, gain)
+    elseif not annonce then
+        annonce = true
+        pcall((vise :: any).gameui.notice, "tip", "The cash is on the ground. Pick it up.", "", nil, 5)
+    end
+end
+
+local function verser(ped: string, victime: string, gain: number)
+    if gain <= 0 then
+        return
+    elseif sans_module or force then
+        par_terre(ped, victime, gain)
+    else
+        versement = { gain = gain, avant = solde(PORTEFEUILLE), delai = REPONSE, victime = victime }
         demander(gain)
     end
 end
 
-local function suivre_versement(dt: number)
+local function suivre_versement(dt: number, ped: string)
+    if Billets.suivre(dt, ped, log) > 0 then
+        log("les billets n'ont pas pu tomber")
+    end
     local v = versement
     if v == nil then
         return
@@ -470,16 +493,10 @@ local function suivre_versement(dt: number)
         versement = nil
     elseif v.delai <= 0 then
         versement = nil
-        demander(0)
-        for _, compte in { PORTEFEUILLE, BANQUE } do
-            local ok, apres = appel("VISE::_ADD_CASH", "u32,i64->i64", compte, v.gain)
-            if ok and type(apres) == "number" and apres >= 0 then
-                log(string.format("versement de %d $ par VISE (le jeu n'a pas répondu) : solde %d $", v.gain, apres))
-                pcall((vise :: any).gameui.notice, "tip", string.format("Pickpocket: +$%d", v.gain), "", nil, 4000)
-                return
-            end
-        end
-        log(string.format("versement de %d $ impossible", v.gain))
+        demander(0) -- annulée : un module en retard ne paierait pas une deuxième fois
+        sans_module = true
+        log("module natif absent : l'argent volé tombera par terre")
+        par_terre(ped, v.victime, v.gain)
     end
 end
 
@@ -513,7 +530,7 @@ local function tenter(p: string, ped: string)
             log("argent du passant non défini par le jeu (0) : tirage de secours")
         end
         appel("ENTITY::_SET_LOOT_CASH_AMOUNT", "h,i32->b", p, 0) -- plus rien à trouver en le fouillant
-        verser(gain)
+        verser(ped, p, gain)
         pcall(vise.exports.call, "affaires.touche", p) -- Loose Ends : vos empreintes
         if #vus > 0 then
             -- Réussi, mais sous les yeux de passants : ils crient au voleur, la victime l'apprend aussitôt.
@@ -539,6 +556,19 @@ local function tenter(p: string, ped: string)
             return
         end
     end
+end
+
+vise.exports.provide("pickpocket.sans_module", function(): boolean
+    force = not force
+    log("essai sans module : " .. (if force then "oui" else "non"))
+    pcall((vise :: any).gameui.notice, "tip", if force then "Pickpocket: the cash falls on the ground." else "Pickpocket: back to normal.", "", nil, 5)
+    return true
+end)
+if type(vise.on_unload) == "function" then
+    vise.on_unload(function()
+        retirer_invite()
+        Billets.ranger()
+    end)
 end
 
 log("prêt : approchez un passant par derrière pour l'invite « PICKPOCKET »")
@@ -589,7 +619,7 @@ vise.on_tick(function(dt: number)
         end
     end
 
-    suivre_versement(dt)
+    suivre_versement(dt, ped)
     if not soldes_notes then
         soldes_notes = true
         noter_soldes("au chargement")

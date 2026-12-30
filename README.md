@@ -4,7 +4,9 @@
 
 A single-player mod for GTA VI on PC.
 
-<!-- Screenshots go here -->
+![Pickpocket](media/prompt.jpg)
+
+![The cash](media/cash.jpg)
 
 Get within arm's reach behind someone and hold the **PICKPOCKET** prompt. Your hand really goes for the pocket. From the front or the side, there is no prompt.
 
@@ -15,23 +17,33 @@ Get within arm's reach behind someone and hold the **PICKPOCKET** prompt. Your h
 - A victim may notice later that the money is gone.
 - Each person can only be robbed once.
 
+## New in 1.2.0
+
+- A version made of scripts only, for Windows.
+- The script no longer adds cash directly when the native module does not answer.
+
 ## Requirements
 
 - GTA VI **1.0.2.1**. Other versions are not supported.
 - [VISE](https://github.com/letilav0/VISE). Developed with a lightly modified 0.9.5, and not tested yet with the standard version.
-- Linux with **PengVIn**.
+- Linux with **PengVIn**. For Windows, see below.
 
 ## Install
 
 ### Linux (PengVIn)
 
-1. Download `pickpocket-1.1.3-pengvin.zip` from the **Releases** page.
+1. Download `pickpocket-1.2.0-pengvin.zip` from the **Releases** page.
 2. Extract the `pickpocket` folder into PengVIn's `mods` folder, usually `~/.local/share/PengVIn/mods`.
 3. Turn on VISE and Pickpocket in PengVIn, then restart the game.
 
 ### Windows
 
-Not supported for now. Part of this mod is a native Linux module, and it would need a Windows version of that module.
+**Experimental: not tested yet.** Without the Linux module, the stolen cash drops at your feet as the game's own banknotes, and you pick it up.
+
+1. Download `pickpocket-1.2.0-vise-scripts.zip` from the **Releases** page.
+2. Extract it into the folder that already holds VISE's `scripts` folder, and let the folders merge.
+
+If you try it, please open an issue to say how it went.
 
 ## Settings
 
